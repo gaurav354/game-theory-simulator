@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: game-theory-simulator
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm run server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: NODE_ENV
+        value: production
+      # Free plan: /tmp is wiped on sleep/restart/redeploy. For a persistent database use a paid plan + disk
+      # (mount at /var/data) and set SQLITE_PATH=/var/data/auction-v2.sqlite.
+      - key: SQLITE_PATH
+        value: /tmp/auction-v2.sqlite
+      - key: JWT_SECRET
+        generateValue: true
+      # Optional hardening: only these e-mail addresses may sign in as professor (comma separated).
+      # Leave unset to allow any email (original behaviour).
+      - key: PROFESSOR_EMAILS
+        sync: false
