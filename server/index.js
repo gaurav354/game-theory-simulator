@@ -226,7 +226,7 @@ function tick() {
 setInterval(tick, 1000).unref();
 
 /* ------------------------------------------------------------------ auth */
-app.get('/api/health', (_, r) => r.json({ ok: true, database: 'sqlite', tenantIsolation: true, version: '2.3.0' }));
+app.get('/api/health', (_, r) => r.json({ ok: true, database: 'sqlite', tenantIsolation: true, version: '2.4.0' }));
 const authLimit = rateLimit(120, 60000);
 app.post('/api/auth/register', authLimit, (req, res) => {
   try {
@@ -507,7 +507,7 @@ app.get('/api/workspace', auth, (req, res) => {
     w.own_bids = q('SELECT round_no,amount,submitted_at FROM bids WHERE session_id=? AND user_id=? ORDER BY round_no').all(s.id, req.user.id);
     if (s.status === 'active') {
       const rule = sealedRule(s, { ...m, user_id: req.user.id });
-      w.bid_limit = { min: m.private_cost, max: rule.max, max_inclusive: rule.maxInclusive, must_decrement: rule.rank > 1 && !!rule.prev, decrement: rule.delta };
+      w.bid_limit = { min: m.private_cost, max: rule.max, max_inclusive: rule.maxInclusive, must_decrement: rule.rank > 1 && !!rule.prev, decrement: rule.delta, prev_amount: rule.prev ? rule.prev.amount : null, ceiling: m.ceiling_price };
       w.bid_limit.can_bid = rule.maxInclusive ? rule.max >= m.private_cost : rule.max > m.private_cost;
     }
   }
@@ -534,7 +534,7 @@ app.get('/api/results', auth, (req, res) => {
   if (req.user.role !== 'professor' && !q('SELECT 1 FROM memberships WHERE session_id=? AND user_id=?').get(s.id, req.user.id)) return res.json({ published: false });
   const groups = q('SELECT * FROM groups WHERE session_id=? ORDER BY group_no').all(s.id);
   const reveals = groups.map(g => {
-    const members = q('SELECT u.full_name,u.roll_number,m.role,m.private_cost FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.group_id=? ORDER BY m.role,u.roll_number').all(g.id);
+    const members = q('SELECT u.id user_id,u.full_name,u.roll_number,m.role,m.private_cost FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.group_id=? ORDER BY m.role,u.roll_number').all(g.id);
     let win, bids;
     if (s.auction_type === 'sealed') {
       win = ranks(s.id, g.id, s.total_rounds)[0];
@@ -549,7 +549,27 @@ app.get('/api/results', auth, (req, res) => {
       winner: win ? { ...win, surplus: g.ceiling_price - win.amount, saving_percent: (g.ceiling_price - win.amount) / g.ceiling_price * 100, contribution: win.amount - win.private_cost, extraction: g.ceiling_price === win.private_cost ? 0 : ((win.amount - win.private_cost) / (g.ceiling_price - win.private_cost)) * 100 } : null };
   });
   const leaderboard = reveals.filter(g => g.winner).map(g => ({ ...g.winner, group_no: g.group_no, item_name: g.item_name, ceiling_price: g.ceiling_price, surplus_percent: 100 - g.winner.extraction })).sort((a, b) => a.surplus_percent - b.surplus_percent);
-  res.json({ published: true, session: { title: s.title, auction_type: s.auction_type }, reveals, leaderboard });
+  // Player rankings. Supplier surplus = winning price - own cost (0 if the supplier did not win).
+  // Buyer surplus = ceiling - winning price (0 if the group closed without a deal).
+  // "Share" expresses each side's part of the negotiable pool (ceiling - winner's cost), so groups with different ceilings are comparable; supplier share + buyer share = 100% in a group that made a deal.
+  const supplierRows = [], buyerRows = [];
+  for (const g of reveals) {
+    const w = g.winner, pool = w ? g.ceiling_price - w.private_cost : 0;
+    for (const m of g.members) {
+      if (m.role === 'supplier') {
+        const won = !!w && w.user_id === m.user_id, surplus = won ? w.amount - m.private_cost : 0;
+        supplierRows.push({ user_id: m.user_id, full_name: m.full_name, roll_number: m.roll_number, group_no: g.group_no, item_name: g.item_name, ceiling_price: g.ceiling_price, private_cost: m.private_cost,
+          outcome: won ? 'Won' : (w ? 'Lost' : 'No deal'), winning_price: won ? w.amount : null, surplus, share: won && pool > 0 ? surplus / pool * 100 : 0 });
+      } else {
+        const surplus = w ? g.ceiling_price - w.amount : 0;
+        buyerRows.push({ user_id: m.user_id, full_name: m.full_name, roll_number: m.roll_number, group_no: g.group_no, item_name: g.item_name, ceiling_price: g.ceiling_price,
+          outcome: w ? 'Deal' : 'No deal', winning_price: w ? w.amount : null, surplus, saving_percent: w ? surplus / g.ceiling_price * 100 : 0, share: w && pool > 0 ? surplus / pool * 100 : 0 });
+      }
+    }
+  }
+  const competitionRank = (rows, key, out) => { const sorted = [...rows].sort((a, b) => b[key] - a[key]); let last = null, rank = 0; sorted.forEach((r, i) => { if (last === null || Math.abs(r[key] - last) > 1e-9) { rank = i + 1; last = r[key]; } r[out] = rank; }); };
+  for (const rows of [supplierRows, buyerRows]) { competitionRank(rows, 'surplus', 'rank_amount'); competitionRank(rows, 'share', 'rank_share'); rows.sort((a, b) => a.rank_share - b.rank_share || b.surplus - a.surplus || a.roll_number.localeCompare(b.roll_number)); }
+  res.json({ published: true, session: { title: s.title, auction_type: s.auction_type }, reveals, leaderboard, supplier_ranking: supplierRows, buyer_ranking: buyerRows });
 });
 
 /* ------------------------------------------------------------------ realtime + static */

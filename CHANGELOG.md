@@ -1,3 +1,10 @@
+# v2.4.0 — rejection reasons, surplus rankings, full manual
+
+1. **Players now see why a bid is invalid.** Bid boxes validate while typing and on Submit, showing a red explanation next to the control (below cost, at/above ceiling, bigger than last round, minimum decrement not met with the exact maximum allowed, not below the current lowest bid, cannot bid this round). Server rejections (e.g. someone undercut you a moment ago) appear in the same place and stay until you edit the value. Dutch and Japanese buttons explain why they are disabled (offer/clock below your cost).
+2. **Results rank every player by surplus.** New *Supplier ranking* (supplier surplus = winning price − cost; 0 for non-winners) and *Buyer ranking* (buyer surplus = ceiling − price; 0 if no deal), each switchable between **% share of the pool** (ceiling − winner's cost; comparable across groups with different ceilings) and **₹ surplus**. Ties share a rank, your own row is highlighted, CSV export includes both rankings.
+3. **Game manual rewritten (4 → 15 pages)**: quick start, roles and visibility, professor guide with parameter reference, all four formats with worked examples, a table of every refusal message, ranking definitions with examples, class plan and debrief questions, FAQ, limitations, package appendix and cheat sheet.
+4. API: `/api/results` now returns `supplier_ranking` and `buyer_ranking`; `bid_limit` carries `prev_amount` and `ceiling`. Test suite extended to 72 checks plus browser tests.
+
 # v2.3.0 — audit fixes
 
 ## Critical (would break a live class)

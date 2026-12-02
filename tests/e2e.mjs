@@ -4,6 +4,19 @@ import { sleep, check, summary, setup } from './lib.mjs';
 const base = process.argv[2] || 'http://localhost:3001';
 const suppliersOf = async S => { const out = []; for (const s of S) { const w = await s.api('GET', '/api/workspace'); if (w.workspace?.role === 'supplier') out.push({ ...s, w: w.workspace }); } return out; };
 const waitFor = async (fn, ms = 15000, every = 250) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(every); } return null; };
+
+function checkRankings(res, label) {
+  const sr = res.supplier_ranking || [], br = res.buyer_ranking || [];
+  check(`${label}: ranking tables present (all suppliers and all buyers)`, sr.length > 0 && br.length > 0, `${sr.length} suppliers, ${br.length} buyers`);
+  const winners = sr.filter(r => r.outcome === 'Won');
+  check(`${label}: supplier surplus = winning price - cost; losers score 0`, winners.every(r => Math.abs(r.surplus - (r.winning_price - r.private_cost)) < 1e-6) && sr.filter(r => r.outcome !== 'Won').every(r => r.surplus === 0));
+  const pairsOk = winners.every(w => { const b = br.find(x => x.group_no === w.group_no); return b && Math.abs(b.surplus - (w.ceiling_price - w.winning_price)) < 1e-6 && Math.abs(b.share + w.share - 100) < 1e-6; });
+  check(`${label}: buyer surplus = ceiling - price and buyer share + supplier share = 100%`, pairsOk);
+  const sorted = [...sr].sort((a, b) => a.rank_share - b.rank_share);
+  check(`${label}: supplier ranks follow share order (rank 1 has the highest share)`, sorted[0].rank_share === 1 && sorted.every((r, i) => i === 0 || sorted[i - 1].share >= r.share - 1e-9));
+  const bs = [...br].sort((a, b) => a.rank_amount - b.rank_amount);
+  check(`${label}: buyer ranks by rupee surplus are non-increasing`, bs.every((r, i) => i === 0 || bs[i - 1].surplus >= r.surplus - 1e-9));
+}
 const base_cfg = { title: 't', group_mode: 'groups', group_target: 2, total_rounds: 1, round_seconds: 60, delta_percent: .5 };
 
 console.log('== DUTCH ==');
@@ -35,6 +48,7 @@ console.log('== DUTCH ==');
   const res = await P('GET', '/api/results');
   check('results available (was HTTP 500 before)', res.status === 200 && res.published, `status ${res.status}`);
   check('results show the winner with a price at or above cost', res.leaderboard?.length >= 1 && res.leaderboard.every(x => x.amount >= x.private_cost));
+  checkRankings(res, 'dutch');
   check('results include the dutch activity log', res.reveals.some(g => g.bids.some(b => b.action === 'accept')));
   o = await P('GET', '/api/admin/overview');
   check('groups with no acceptance close with no winner (not hang)', o.groups.every(g => g.winner_roll || g.closed));
@@ -66,6 +80,7 @@ console.log('== JAPANESE ==');
   check('results available (was HTTP 500 before)', res.status === 200 && res.published, `status ${res.status}`);
   check('a winner is always produced when suppliers stay (tie-break instead of no-winner)', res.leaderboard?.length === 1, JSON.stringify(res.leaderboard?.map(x => x.amount)));
   check('winner price >= winner cost', res.leaderboard?.[0]?.amount >= res.leaderboard?.[0]?.private_cost);
+  checkRankings(res, 'japanese');
 }
 {
   const { P, S } = await setup(base, 'j2', 4);
@@ -103,6 +118,7 @@ console.log('== ENGLISH ==');
   const bb = await buyer.s.api('POST', '/api/live-bid', { amount: 1 }); check('buyer cannot bid', bb.status === 403);
   const end = await P('POST', `/api/sessions/${sid}/end`); check('professor can end the auction early', end.status === 200, end.error);
   const res = await P('GET', '/api/results'); check('results show the lowest bid as winner', res.published && res.leaderboard.length === 1);
+  checkRankings(res, 'english');
 }
 
 console.log('== SEALED ==');
@@ -121,11 +137,13 @@ console.log('== SEALED ==');
   const ceil = b.w.group.ceiling_price;
   const lim2 = (await b.api('GET', '/api/workspace')).workspace.bid_limit;
   check('unranked (auto-filled) supplier is told to cut by the decrement', lim2.must_decrement === true && Math.abs(lim2.max - (ceil - ceil * 0.05)) < 1, JSON.stringify(lim2));
+  check('bid limit carries the previous bid and ceiling for explanations', lim2.prev_amount === ceil && lim2.ceiling === ceil, JSON.stringify(lim2));
   const r = await b.api('POST', '/api/bids', { amount: ceil - 1 }); check('unranked supplier cannot skip the minimum decrement (was accepted before)', r.status === 400, r.error);
   const up = await a.api('POST', '/api/bids', { amount: a1 + 1 }); check('bids cannot increase', up.status === 400);
   const lo = await a.api('POST', '/api/bids', { amount: a1 - 1 >= a.w.private_cost ? a1 - 1 : a1 }); check('L1 supplier may bid any lower value', lo.status === 200, lo.error);
   const end = await P('POST', `/api/sessions/${sid}/end`);
   const res = await P('GET', '/api/results'); check('sealed results published after final round', res.published && res.leaderboard.length >= 1);
+  checkRankings(res, 'sealed');
 }
 
 console.log('== SECURITY / ROBUSTNESS ==');

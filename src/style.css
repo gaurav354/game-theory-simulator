@@ -12,3 +12,8 @@
 .hint b{color:#334155}.stat.good b{color:#15803d}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #2563eb55;outline-offset:2px}
 .sessionline h3{margin:0}
+.field-error{margin:10px 0 4px;padding:11px 13px;border-radius:9px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:13px;line-height:1.5}
+.field-error.soft{background:#fffbeb;border-color:#fde68a;color:#92400e}
+input.invalid{border-color:#dc2626!important;box-shadow:0 0 0 3px #dc262618!important}
+.rank-tabs{display:inline-flex;border:1px solid #d7dfeb;border-radius:9px;overflow:hidden}.rank-tabs button{border:0;background:#fff;padding:8px 12px;font-size:12px;font-weight:700;color:#536278;cursor:pointer}.rank-tabs button.on{background:#2563eb;color:#fff}
+tr.me td{background:#eff6ff;font-weight:700}.medal{font-weight:800}

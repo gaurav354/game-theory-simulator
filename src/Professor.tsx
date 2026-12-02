@@ -63,7 +63,7 @@ export default function ProfessorOverview({ students, overview, session, format,
     </div>}
 
     {session && overview?.groups?.length > 0 && <Monitor session={session} groups={overview.groups} />}
-    {session?.status === 'completed' && <div className="notice">Auction completed — open <b>Results &amp; leaderboard</b> for the reveal and CSV download. Create a new session below to run another format.</div>}
+    {session?.status === 'completed' && <div className="notice">Auction completed — open <b>Results &amp; rankings</b> for the reveal and CSV download. Create a new session below to run another format.</div>}
 
     <div className="panel"><h3>{session && session.status !== 'completed' ? 'New session (cancel the current one first)' : 'Session configuration'}</h3>
       <div className="formgrid">

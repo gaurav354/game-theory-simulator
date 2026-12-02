@@ -39,7 +39,7 @@ Render build command installs dev dependencies because Vite and TypeScript are n
 
 The downloadable participant and professor guide is available at `public/Corporate_Reverse_Auction_Game_Manual.pdf`. A link is shown on the registration/login screen and inside the signed-in workspace.
 
-## Auction formats (v2.3)
+## Auction formats (v2.4)
 
 After professor sign-in, the professor selects one of four session formats:
 
@@ -49,6 +49,8 @@ After professor sign-in, the professor selects one of four session formats:
 - `japanese`: descending clock from each group's ceiling. Suppliers press *Stay* at each level; silence = drop-out; suppliers whose cost exceeds the next price are removed. The last supplier standing wins immediately at the current price. If every remaining supplier is priced out at the same moment, the one who confirmed *Stay* first at the last level wins at that level.
 
 Dutch/Japanese prices can be configured as **% of each group's ceiling (default)** or fixed ₹ amounts. Because groups have different ceilings (₹5.8 lakh to ₹21 lakh), percentages keep the clock comparable across groups; the offer is always capped at the group's ceiling.
+
+Players always see *why* a bid or action is refused (red box beside the control, updated while typing). The results page ranks every player by **supplier surplus** and **buyer surplus**, either by share of the negotiable pool (fair across groups with different ceilings) or by raw ₹. The game manual (`public/Corporate_Reverse_Auction_Game_Manual.pdf`, 15 pages) documents every rule, worked examples and the ranking maths.
 
 Professor tools: live group monitor, *End now*, *Cancel session* (to re-allocate or change format), CSV export of results, warning when students registered after allocation. Updates are pushed over Socket.IO with polling as a fallback (1 s while an auction is live).
 
@@ -60,7 +62,7 @@ Passwordless login is intentionally low assurance. In a classroom students usual
 
 ```bash
 npm run build && JWT_SECRET=<32+ chars> SQLITE_PATH=/tmp/t.sqlite PORT=3001 node server/index.js &
-npm test          # 51 end-to-end checks: all four formats, access control, races, websockets
+npm test          # 72 end-to-end checks: all four formats, access control, races, websockets
 npm run typecheck
 ```
 
@@ -69,5 +71,5 @@ npm run typecheck
 1. Replace the files in the existing GitHub repository/branch with this package's contents (do not commit `.env`).
 2. Commit and push to the branch connected to the Render service. Same service, same URL.
 3. In Render > Environment, add `PROFESSOR_EMAILS` (optional but recommended). `NODE_VERSION=20.18.0` is set by `render.yaml`.
-4. Check `/api/health` (should report `"version":"2.3.0"`).
+4. Check `/api/health` (should report `"version":"2.4.0"`).
 5. Render Free sleeps after ~15 min idle and `/tmp` is wiped when it restarts: open the portal a few minutes before class and keep a free uptime monitor pinging `/api/health` during the session. Do not rely on it for durable records (use a paid plan + disk for that).

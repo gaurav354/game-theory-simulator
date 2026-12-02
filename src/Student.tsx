@@ -1,6 +1,11 @@
 import { Stat, money, useCountdown, fmtTime } from './util';
+import { validateBid } from './validate';
 
-export default function Student({ session, data, userId, busy, bid, setBid, submit, liveBid, accept, japaneseDecision }: any) {
+function FieldError({ text }: { text: string | null }) {
+  return text ? <div className="field-error" role="alert"><b>Not allowed:</b> {text}</div> : null;
+}
+
+export default function Student({ session, data, userId, busy, bid, setBid, bidError, setBidError, submit, liveBid, accept, japaneseDecision }: any) {
   const t = session?.auction_type;
   const next = useCountdown(data?.next_change_at, !!data?.next_change_at);
   const left = useCountdown(session?.deadline, session?.status === 'active');
@@ -9,6 +14,10 @@ export default function Student({ session, data, userId, busy, bid, setBid, subm
   const g = data.group, live = session.status === 'active', done = session.status === 'completed';
   const price = data.current_price ?? g.current_price;
   const decided = !!g.winner_user_id || data.closed;
+  const liveErr = (t === 'sealed' || t === 'english') && data.role === 'supplier' ? validateBid(t, bid, data) : null;
+  const shownErr = liveErr || bidError;
+  // Never send a bid we already know is invalid: show the reason instead.
+  const guarded = (fn: () => void) => () => { if (liveErr) { setBidError(liveErr); return; } fn(); };
 
   const stats = t === 'sealed'
     ? [['Your group', g.group_no], ['Your role', data.role], ['Round', `${session.current_round}/${session.total_rounds}`], ['Time remaining', live ? fmtTime(left) : '—']]
@@ -47,8 +56,9 @@ export default function Student({ session, data, userId, busy, bid, setBid, subm
           {live && data.bid_limit && <p className="hint">{data.bid_limit.can_bid
             ? <>Allowed bid range this round: <b>{money(data.bid_limit.min)}</b> to <b>{money(data.bid_limit.max)}</b>{data.bid_limit.max_inclusive ? '' : ' (exclusive)'}.{data.bid_limit.must_decrement ? ` You were not L1, so you must cut by at least ${money(data.bid_limit.decrement)}.` : ''}</>
             : <b>Your cost is above the highest bid you may place this round — you cannot bid, and your previous bid carries forward.</b>}</p>}
-          <div className="formgrid"><label>Sealed bid (₹)<input type="number" inputMode="numeric" value={bid} onChange={e => setBid(e.target.value)} placeholder="Enter your bid" /></label></div>
-          <div className="actions"><button className="primary" disabled={busy || !bid || !live || data.has_submitted} onClick={submit}>{data.has_submitted ? 'Bid submitted' : 'Submit sealed bid'}</button></div>
+          <div className="formgrid"><label>Sealed bid (₹)<input type="number" inputMode="numeric" aria-invalid={!!shownErr} className={shownErr ? 'invalid' : ''} value={bid} onChange={e => setBid(e.target.value)} placeholder="Enter your bid" /></label></div>
+          <FieldError text={shownErr} />
+          <div className="actions"><button className="primary" disabled={busy || !bid || !live || data.has_submitted} onClick={guarded(submit)}>{data.has_submitted ? 'Bid submitted' : 'Submit sealed bid'}</button></div>
           <p className="hint">One bid per round. It must respect the cost floor, the ceiling, no-increase and minimum-decrement rules.</p>
           <h3>Your private rank</h3><b>{data.rank_label || 'Not yet ranked'}</b>
           {data.own_bids?.length > 0 && <p className="hint">Your bids: {data.own_bids.map((x: any) => `R${x.round_no}: ${money(x.amount)}`).join(' · ')}</p>}
@@ -58,20 +68,25 @@ export default function Student({ session, data, userId, busy, bid, setBid, subm
           <h3>Live lowest bid</h3>
           <div className={'private-cost' + (data.is_leading ? ' leading' : '')}><span>{data.is_leading ? 'YOU HOLD THE LOWEST BID' : 'BEST COMPETING OFFER'}</span><b>{data.best_bid === null ? 'No bids yet' : money(data.best_bid)}</b></div>
           {data.my_best !== null && data.my_best !== undefined && <p className="hint">Your best bid so far: {money(data.my_best)}{data.is_leading ? ' — you are currently winning.' : ' — someone has undercut you.'}</p>}
-          <div className="formgrid"><label>Your lower bid (₹)<input type="number" inputMode="numeric" value={bid} onChange={e => setBid(e.target.value)} placeholder={data.best_bid ? `Below ${Math.round(data.best_bid)}` : 'Enter an offer'} /></label></div>
-          <div className="actions"><button className="primary" disabled={busy || !bid || !live} onClick={liveBid}>Submit lower bid</button></div>
+          <div className="formgrid"><label>Your lower bid (₹)<input type="number" inputMode="numeric" aria-invalid={!!shownErr} className={shownErr ? 'invalid' : ''} value={bid} onChange={e => setBid(e.target.value)} placeholder={data.best_bid ? `Below ${Math.round(data.best_bid)}` : 'Enter an offer'} /></label></div>
+          <FieldError text={shownErr} />
+          <div className="actions"><button className="primary" disabled={busy || !bid || !live} onClick={guarded(liveBid)}>Submit lower bid</button></div>
           <p className="hint">Must be below the best offer, below the ceiling and at or above your cost. Rivals see only the price, never who bid it.</p>
         </>}
 
         {t === 'dutch' && <>
           <div className="private-cost"><span>CURRENT BUYER OFFER</span><b>{money(price)}</b></div>
           <p className="hint">The offer rises by {money(g.price_step)} every {data.step_seconds}s (maximum {money(g.max_price)}). You can accept only when it covers your cost. The first supplier to accept wins; if you wait, someone else may take it.</p>
+          {!decided && price < data.private_cost && <div className="field-error soft" role="status"><b>Why you can't accept yet:</b> the current offer {money(price)} is below your private cost {money(data.private_cost)}. The button unlocks when the offer reaches {money(data.private_cost)} or more.</div>}
+          <FieldError text={bidError} />
           <div className="actions"><button className="primary" disabled={busy || !live || decided || price < data.private_cost} onClick={accept}>{price < data.private_cost ? 'Offer below your cost' : 'Accept current offer'}</button></div>
         </>}
 
         {t === 'japanese' && <>
           <div className="private-cost"><span>CURRENT BUYER PRICE (FALLING)</span><b>{money(price)}</b></div>
           <p className="hint">The price falls by {money(g.price_step)} every {data.step_seconds}s. Press <b>Stay</b> at every level you are willing to supply; no response by the end of a level counts as dropping out. Suppliers still in: {data.active_suppliers}/{data.supplier_count}.</p>
+          {!decided && data.japanese_active && price < data.private_cost && <div className="field-error soft" role="status"><b>Why you can't stay in:</b> the clock price {money(price)} is below your private cost {money(data.private_cost)}, so you are removed automatically at the next level change.</div>}
+          <FieldError text={bidError} />
           {decided ? null : !data.japanese_active ? <div className="notice">You have dropped out of this auction.</div>
             : data.japanese_responded ? <div className="notice">Response recorded for this level. Waiting for the next price…</div>
               : <div className="actions"><button className="primary" disabled={busy || !live || price < data.private_cost} onClick={() => japaneseDecision('stay')}>Stay in at {money(price)}</button><button className="danger" disabled={busy || !live} onClick={() => japaneseDecision('drop')}>Drop out</button></div>}
